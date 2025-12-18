@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教育實習數位檔案</title>
+    <!-- 引入外部套件 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- 使用 lucide-react 的瀏覽器版本 -->
+    <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+
+        // 修復 Lucide 圖示在瀏覽器環境的讀取方式
+        const Icon = ({ name, size = 24, className = "" }) => {
+            const [iconSvg, setIconSvg] = useState("");
+
+            useEffect(() => {
+                // 使用 lucide.createIcons 或直接獲取
+                if (window.lucide && window.lucide.icons[name]) {
+                    const icon = window.lucide.icons[name];
+                    // 這裡簡單化處理，直接回傳一個帶有圖示名稱的組件標籤
+                }
+            }, [name]);
+
+            // 建立一個通用的圖示組件，利用 lucide 的路徑數據
+            const iconData = window.lucide.icons[name];
+            if (!iconData) return null;
+
+            const [tagName, attributes, children] = iconData;
+            
+            return React.createElement(
+                'svg',
+                {
+                    ...attributes,
+                    width: size,
+                    height: size,
+                    className: `lucide lucide-${name.toLowerCase()} ${className}`,
+                    dangerouslySetInnerHTML: {
+                        __html: children.map(([childTag, childAttr]) => {
+                            const attrs = Object.entries(childAttr)
+                                .map(([key, value]) => `${key}="${value}"`)
+                                .join(' ');
+                            return `<${childTag} ${attrs}></${childTag}>`;
+                        }).join('')
+                    }
+                }
+            );
+        };
+
+        const COLORS = {
+            primary: '#F26386',
+            secondary: '#F588AF',
+            growth: '#A4D984',
+            highlight: '#FCBC52',
+            admin: '#FD814E',
+            bg: '#FFF9FB'
+        };
+
+        const App = () => {
+            const [currentView, setCurrentView] = useState('home');
+            const [subView, setSubView] = useState(null);
+            const [uploads, setUploads] = useState({});
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [tempFileData, setTempFileData] = useState({ title: '', description: '', type: 'file', fileName: '', fileData: null });
+            const [message, setMessage] = useState(null);
+
+            useEffect(() => {
+                const savedData = localStorage.getItem('intern_portfolio_v2');
+                if (savedData) {
+                    try { setUploads(JSON.parse(savedData)); } catch (e) { console.error("Data parse error", e); }
+                }
+            }, []);
+
+            useEffect(() => {
+                if (Object.keys(uploads).length > 0) {
+                    localStorage.setItem('intern_portfolio_v2', JSON.stringify(uploads));
+                }
+            }, [uploads]);
+
+            const showMsg = (txt) => {
+                setMessage(txt);
+                setTimeout(() => setMessage(null), 3000);
+            };
+
+            const exportData = () => {
+                const dataStr = JSON.stringify(uploads);
+                const dataUri = 'data:application/json;charset=utf-8,'+ encodeURIComponent(dataStr);
+                const exportFileDefaultName = `實習檔案備份_${new Date().toLocaleDateString()}.json`;
+                const linkElement = document.createElement('a');
+                linkElement.setAttribute('href', dataUri);
+                linkElement.setAttribute('download', exportFileDefaultName);
+                linkElement.click();
+                showMsg("資料已匯出成功！");
+            };
+
+            const importData = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    try {
+                        const imported = JSON.parse(event.target.result);
+                        setUploads(imported);
+                        showMsg("匯入完成！");
+                    } catch (err) {
+                        showMsg("格式錯誤");
+                    }
+                };
+                reader.readAsText(file);
+            };
+
+            const handleFileChange = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const isImage = file.type.startsWith('image/');
+                    setTempFileData(prev => ({ 
+                        ...prev, 
+                        fileName: file.name, 
+                        fileData: reader.result,
+                        type: isImage ? 'image' : 'file'
+                    }));
+                };
+                reader.readAsDataURL(file);
+            };
+
+            const handleSaveFile = () => {
+                if (!tempFileData.title.trim() || !tempFileData.fileName) return;
+                const sectionKey = subView.key;
+                const newItem = {
+                    id: Date.now().toString(),
+                    title: tempFileData.title,
+                    description: tempFileData.description,
+                    type: tempFileData.type,
+                    fileName: tempFileData.fileName,
+                    fileData: tempFileData.fileData,
+                    date: new Date().toLocaleString()
+                };
+                setUploads(prev => ({ ...prev, [sectionKey]: [newItem, ...(prev[sectionKey] || [])] }));
+                setIsModalOpen(false);
+                showMsg("儲存成功");
+            };
+
+            const deleteFile = (section, id) => {
+                const updated = { ...uploads, [section]: uploads[section].filter(item => item.id !== id) };
+                setUploads(updated);
+            };
+
+            return (
+                <div className="min-h-screen pb-20" style={{ backgroundColor: COLORS.bg }}>
+                    {message && (
+                        <div className="fixed top-24 left-1/2 -translate-x-1/2 z-[200] bg-gray-800 text-white px-6 py-3 rounded-full shadow-2xl flex items-center gap-2 animate-fade-in">
+                            <Icon name="CheckCircle2" size={18} className="text-green-400" /> {message}
+                        </div>
+                    )}
+
+                    {isModalOpen && (
+                        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+                            <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+                                <div className="p-6 flex justify-between items-center border-b" style={{ backgroundColor: COLORS.bg }}>
+                                    <h3 className="text-xl font-bold" style={{ color: COLORS.primary }}>新增實習紀錄</h3>
+                                    <button onClick={() => setIsModalOpen(false)}><Icon name="X" /></button>
+                                </div>
+                                <div className="p-6 space-y-4">
+                                    <label className={`cursor-pointer border-2 border-dashed rounded-2xl p-8 flex flex-col items-center gap-2 transition-colors ${tempFileData.fileName ? 'border-green-400 bg-green-50' : 'border-gray-200 hover:bg-pink-50'}`}>
+                                        <input type="file" className="hidden" onChange={handleFileChange} />
+                                        {tempFileData.fileName ? (
+                                            <div className="text-center">
+                                                <div className="text-green-600 font-bold truncate max-w-xs">{tempFileData.fileName}</div>
+                                                <div className="text-xs text-green-400 mt-1">點擊更換檔案</div>
+                                            </div>
+                                        ) : (
+                                            <div className="text-center">
+                                                <Icon name="Upload" className="mx-auto text-gray-300 mb-2" />
+                                                <span className="text-gray-400 text-sm">點擊選取檔案 (支援圖片、PDF)</span>
+                                            </div>
+                                        )}
+                                    </label>
+                                    <input type="text" placeholder="紀錄標題" className="w-full p-3 border rounded-xl focus:ring-2 outline-none" style={{"--tw-ring-color": COLORS.secondary}} value={tempFileData.title} onChange={e => setTempFileData({...tempFileData, title: e.target.value})} />
+                                    <textarea placeholder="寫下實習心得..." className="w-full p-3 border rounded-xl focus:ring-2 outline-none" style={{"--tw-ring-color": COLORS.secondary}} rows="3" value={tempFileData.description} onChange={e => setTempFileData({...tempFileData, description: e.target.value})} />
+                                </div>
+                                <div className="p-6 bg-gray-50 flex gap-3">
+                                    <button onClick={() => setIsModalOpen(false)} className="flex-1 py-3 border rounded-xl bg-white font-bold text-gray-500">取消</button>
+                                    <button onClick={handleSaveFile} disabled={!tempFileData.title || !tempFileData.fileName} className="flex-1 py-3 text-white rounded-xl font-bold disabled:opacity-50 shadow-lg shadow-pink-200" style={{ backgroundColor: COLORS.primary }}>儲存紀錄</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <nav className="sticky top-0 z-50 shadow-lg p-5 flex items-center justify-between text-white" style={{ backgroundColor: COLORS.primary }}>
+                        <div className="flex items-center gap-2 font-black text-xl cursor-pointer" onClick={() => {setCurrentView('home'); setSubView(null);}}>
+                            <Icon name="BookOpen" /> <span>教育實習數位檔案</span>
+                        </div>
+                        <div className="flex gap-2">
+                            <button onClick={exportData} className="bg-white/20 p-2 rounded-lg hover:bg-white/40 flex items-center gap-1 text-xs font-bold transition-all"><Icon name="Download" size={16} /> 匯出</button>
+                            <label className="bg-white/20 p-2 rounded-lg hover:bg-white/40 flex items-center gap-1 text-xs font-bold cursor-pointer transition-all"><Icon name="UploadCloud" size={16} /> 匯入 <input type="file" className="hidden" accept=".json" onChange={importData} /></label>
+                        </div>
+                    </nav>
+
+                    <main className="max-w-6xl mx-auto py-12 px-6">
+                        {currentView === 'home' ? (
+                            <div className="animate-fade-in text-center">
+                                <h1 className="text-4xl font-black mb-4 text-gray-800">開始紀錄您的實習歷程</h1>
+                                <p className="text-gray-400 mb-12">點擊下方分類，建立您的專屬數位檔案</p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-left">
+                                    {[
+                                        { id: 'teaching', title: '教學實習', color: COLORS.secondary, icon: 'BookOpen', desc: '教案設計、演示紀錄與教學反思' },
+                                        { id: 'growth', title: '專業成長', color: COLORS.growth, icon: 'TrendingUp', desc: '研習紀錄、對話心得與增能課程' },
+                                        { id: 'mentor', title: '導師實習', color: COLORS.highlight, icon: 'UserCircle', desc: '班級經營、個案輔導與親師溝通' },
+                                        { id: 'admin', title: '行政實習', color: COLORS.admin, icon: 'Briefcase', desc: '行政流程、處室協作與專案執行' }
+                                    ].map(item => (
+                                        <button key={item.id} onClick={() => {
+                                            if(item.id === 'mentor') { setCurrentView('mentor'); setSubView({key:'mentor', label:'導師實習'}); }
+                                            else setCurrentView(item.id);
+                                        }} className="group bg-white p-10 rounded-[2.5rem] shadow-xl hover:shadow-2xl hover:-translate-y-1 transition-all border border-gray-50 flex flex-col items-start">
+                                            <div className="mb-6 inline-block p-5 rounded-3xl transition-colors" style={{ backgroundColor: item.color+'20', color: item.color }}>
+                                                <Icon name={item.icon} size={32} />
+                                            </div>
+                                            <h3 className="text-2xl font-black text-gray-800 mb-2">{item.title}</h3>
+                                            <p className="text-gray-400 text-sm leading-relaxed">{item.desc}</p>
+                                            <div className="mt-8 font-bold text-sm flex items-center gap-1" style={{ color: item.color }}>進入專區 <Icon name="ChevronLeft" size={14} className="rotate-180" /></div>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="animate-fade-in">
+                                <button onClick={() => {setSubView(null); if(currentView==='mentor') setCurrentView('home'); else setCurrentView(subView ? currentView : 'home')}} className="mb-8 flex items-center text-gray-400 font-bold hover:text-gray-600 transition-colors"><Icon name="ChevronLeft" size={20}/> 返回上一層</button>
+                                
+                                {!subView ? (
+                                    <div>
+                                        <h2 className="text-3xl font-black mb-8" style={{color: COLORS.primary}}>選擇細項專區</h2>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                            {(currentView === 'teaching' ? ['升學管道', '學習歷程', '情緒教育'] : 
+                                            currentView === 'growth' ? ['團體輔導', '研習紀錄'] : ['輔導行政', '跨處室行政']).map((label, i) => (
+                                            <button key={i} onClick={() => setSubView({key: `${currentView}_${i}`, label})} className="bg-white p-8 rounded-3xl shadow-lg border-b-8 font-bold text-xl hover:scale-105 transition-all text-gray-700" style={{ borderBottomColor: COLORS.primary }}>{label}</button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100">
+                                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 border-b pb-8 gap-4">
+                                            <div>
+                                                <h2 className="text-3xl font-black mb-1" style={{color: COLORS.primary}}>{subView.label}</h2>
+                                                <p className="text-gray-400 text-sm">共有 {(uploads[subView.key] || []).length} 筆紀錄</p>
+                                            </div>
+                                            <button onClick={() => { setTempFileData({ title: '', description: '', type: 'file', fileName: '', fileData: null }); setIsModalOpen(true); }} className="bg-pink-50 text-pink-500 px-6 py-3 rounded-2xl font-bold flex items-center gap-2 hover:bg-pink-100 transition-colors shadow-sm shadow-pink-100"><Icon name="Plus" size={20} /> 新增檔案紀錄</button>
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-6">
+                                            {(uploads[subView.key] || []).map(item => (
+                                                <div key={item.id} className="group bg-white border border-gray-100 p-6 rounded-[2.5rem] flex flex-col md:flex-row gap-6 hover:shadow-md transition-all">
+                                                    <div className="w-full md:w-32 h-32 bg-gray-50 rounded-2xl overflow-hidden shrink-0 border border-gray-100 flex items-center justify-center">
+                                                        {item.fileData && item.type === 'image' ? (
+                                                            <img src={item.fileData} className="w-full h-full object-cover" alt="預覽" />
+                                                        ) : (
+                                                            <Icon name="FileText" size={32} className="text-gray-200" />
+                                                        )}
+                                                    </div>
+                                                    <div className="flex-1">
+                                                        <div className="flex justify-between items-start">
+                                                            <div>
+                                                                <h4 className="font-bold text-xl text-gray-800">{item.title}</h4>
+                                                                <div className="flex items-center gap-2 mt-1">
+                                                                    <span className="text-[10px] font-bold bg-gray-100 text-gray-500 px-2 py-0.5 rounded uppercase">{item.type}</span>
+                                                                    <span className="text-xs text-gray-300 font-medium truncate max-w-[200px]">{item.fileName}</span>
+                                                                </div>
+                                                            </div>
+                                                            <button onClick={() => deleteFile(subView.key, item.id)} className="text-gray-200 hover:text-red-400 transition-colors"><Icon name="Trash2" size={20}/></button>
+                                                        </div>
+                                                        <p className="text-gray-500 text-sm mt-4 bg-gray-50/50 p-4 rounded-2xl italic">
+                                                            {item.description || "尚未填寫心得..."}
+                                                        </p>
+                                                        <div className="text-[10px] font-bold text-gray-300 mt-4 tracking-widest">{item.date}</div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                            {(!uploads[subView.key] || uploads[subView.key].length === 0) && (
+                                                <div className="text-center py-24 text-gray-200">
+                                                    <Icon name="Upload" size={48} className="mx-auto mb-4 opacity-20" />
+                                                    <p className="font-bold">目前尚無紀錄，點擊右上方按鈕開始！</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
